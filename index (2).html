@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="ja"><head><meta charset="utf-8"><title>薬品在庫</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<link rel="manifest" href="manifest.json"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="theme-color" content="#1f6f4a">
+<style>
+:root{--bg:#f6f7f4;--card:#fff;--tx:#1d2420;--mu:#68716b;--ln:#dde2dc;--pr:#1f6f4a;--prt:#fff;--out:#b5472f;--in:#1f6f4a;--adj:#8a6a00}
+@media(prefers-color-scheme:dark){:root{--bg:#171b18;--card:#212622;--tx:#e8ece8;--mu:#9aa49d;--ln:#343b36;--pr:#4aa579;--prt:#0d1410;--out:#e58a74;--in:#6cc59a;--adj:#e0c25a}}
+*{box-sizing:border-box}body{margin:0;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom);background:var(--bg);color:var(--tx);font:16px/1.5 system-ui,-apple-system,"Hiragino Sans","Noto Sans JP",sans-serif}
+header{display:flex;justify-content:space-between;align-items:center;padding:12px 14px 2px;font-weight:700;font-size:18px}
+#st{font-size:13px;font-weight:400;color:var(--mu)}#st.w{color:var(--out)}
+nav{display:flex;gap:6px;padding:8px 12px}nav button{flex:1;padding:10px 0;border:1px solid var(--ln);background:var(--card);color:var(--tx);border-radius:10px;font-size:15px}
+nav button.on{background:var(--pr);color:var(--prt);border-color:var(--pr);font-weight:700}
+main{padding:0 12px 40px;max-width:720px;margin:0 auto}
+.card{background:var(--card);border:1px solid var(--ln);border-radius:12px;padding:12px;margin:8px 0}
+label{display:block;font-size:13px;color:var(--mu);margin:8px 0 0}
+input,select{width:100%;font-size:17px;padding:10px;border:1px solid var(--ln);border-radius:8px;background:var(--bg);color:var(--tx);margin-top:3px}
+.seg{display:flex;gap:6px;margin-top:10px}.seg button{flex:1;padding:11px 0;font-size:16px;border:2px solid var(--ln);background:var(--card);color:var(--tx);border-radius:10px}
+.seg .out.on{border-color:var(--out);color:var(--out);font-weight:700}.seg .in.on{border-color:var(--in);color:var(--in);font-weight:700}.seg .adj.on{border-color:var(--adj);color:var(--adj);font-weight:700}
+.cur{font-size:22px;font-weight:700;margin-top:8px}.pv{min-height:24px;margin:8px 0;color:var(--mu)}.pv.w{color:var(--out)}.pv.ok{color:var(--in)}
+.pri{width:100%;padding:13px;font-size:17px;font-weight:700;border:0;border-radius:10px;background:var(--pr);color:var(--prt)}
+.sm{padding:6px 10px;font-size:13px;border:1px solid var(--ln);background:var(--card);color:var(--mu);border-radius:8px}.sm.arm{color:var(--out);border-color:var(--out)}
+h3{margin:16px 4px 4px;font-size:15px;color:var(--mu)}.row{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.sub{font-size:13px;color:var(--mu)}.o{color:var(--out)}.i{color:var(--in)}.a{color:var(--adj)}
+table{border-collapse:collapse;width:100%;font-size:14px}th,td{padding:5px 6px;border-bottom:1px solid var(--ln);text-align:right;white-space:nowrap}th:first-child,td:first-child{text-align:left}
+.sc{overflow-x:auto}.sc td:first-child,.sc th:first-child{position:sticky;left:0;background:var(--card)}.it{cursor:pointer}.cat{font-size:12px;color:var(--mu);margin:14px 4px 0}
+</style></head><body>
+<header><span>薬品在庫</span><span id="st"></span></header><nav id="nav"></nav><main id="M"></main>
+<script>
+const GAS_URL='https://script.google.com/macros/s/AKfycby-xYaltzvtZn6ztJcPHD3KSJ4R6nwwYyeQcf2vczSrAX51yLFfl3Kq8x8G_ZE0l7LQ/exec', KEY='yakuhin';
+const TN={in:'入庫',out:'出庫',adj:'調整'},CATS=['消毒剤','殺虫剤','発泡・拡散','ビタミン・生菌剤','除草剤','その他'];
+const LS=localStorage,ld=(k,d)=>{try{return JSON.parse(LS.getItem(k))||d}catch(e){return d}},sv=(k,v)=>LS.setItem(k,JSON.stringify(v));
+const r2=n=>Math.round(n*100)/100,pad=n=>String(n).padStart(2,'0'),$=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const today=()=>{const d=new Date();return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate())};
+let ctx=ld('ctx',{items:[],logs:[]}),Q=ld('q',[]),tab='in',sel='',typ='out',mo=today().slice(0,7),yr=+today().slice(0,4),open={},busy=0;
+const dl=e=>e.t==='out'?-e.a:e.a,find=n=>ctx.items.find(i=>i.n===n);
+const items=()=>ctx.items.slice().sort((a,b)=>CATS.indexOf(a.c)-CATS.indexOf(b.c)||a.o-b.o);
+const stk=(L,n,f)=>{const it=find(n);return r2((it?it.b:0)+L.filter(e=>e.i===n&&(!f||f(e))).reduce((s,e)=>s+dl(e),0))};
+// サーバーの記録に、未送信の操作を順に重ねた「手元の最新」
+function eff(){const vd=new Set(Q.filter(o=>o.op==='void').map(o=>o.id)),L=ctx.logs.filter(e=>!vd.has(e.id)).map(e=>({...e}));
+ Q.forEach(o=>{if(o.op!=='add')return;let a=o.a;if(o.t==='adj'){a=r2(o.act-stk(L,o.i));if(!a)return}L.push({id:o.id,d:o.d,i:o.i,t:o.t,a,n:o.n,p:1,ts:o.ts})});return L}
+const cur=n=>stk(eff(),n);
+function nav(){$('nav').innerHTML=[['in','入出庫'],['m','月'],['y','年']].map(t=>`<button class="${t[0]===tab?'on':''}" onclick="tab='${t[0]}';nav();tab==='in'?buildIn():rd()">${t[1]}</button>`).join('')}
+function arm(b,f){if(b.classList.contains('arm')){f();return}const o=b.textContent;b.classList.add('arm');b.textContent='もう一度';setTimeout(()=>{b.classList.remove('arm');b.textContent=o},3000)}
+function msg(t,w){$('st').textContent=(Q.length?'未送信'+Q.length+'件　':'')+t;$('st').className=w?'w':''}
+/* 入出庫 */
+function buildIn(){$('M').innerHTML=`<div class="card"><label>薬品<select id="s"></select></label><div class="cur" id="c"></div><div class="seg" id="sg"></div>
+<label>日付<input type="date" id="d" value="${today()}"></label><label id="al">量<input id="q" type="number" inputmode="decimal" step="any" min="0"></label>
+<label>メモ（任意）<input id="nt"></label><label>入力者<input id="who" value="${esc(LS.getItem('who')||'')}"></label><div class="pv" id="pv"></div>
+<button class="pri" onclick="rec()">記録する</button></div><h3>最近の記録</h3><div id="rc"></div>`;
+ $('s').onchange=e=>{sel=e.target.value;pv();$('c').textContent=cu()};$('q').oninput=pv;ri()}
+const cu=()=>{const it=find(sel);return it?'現在庫 '+cur(sel)+' '+it.u:''};
+function ri(){if(tab!=='in'||!$('s'))return;const a=items();if(!find(sel))sel=a[0]?a[0].n:'';let h='',c='';
+ a.forEach(i=>{if(i.c!==c){if(c)h+='</optgroup>';h+=`<optgroup label="${esc(i.c)}">`;c=i.c}h+=`<option value="${esc(i.n)}" ${i.n===sel?'selected':''}>${esc(i.n)}　${cur(i.n)}${esc(i.u)}</option>`});
+ $('s').innerHTML=h+(c?'</optgroup>':'');$('sg').innerHTML=['out','in','adj'].map(t=>`<button class="${t} ${t===typ?'on':''}" onclick="typ='${t}';ri()">${TN[t]}</button>`).join('');
+ $('al').firstChild.textContent=typ==='adj'?'実在庫（数えた量）':'量';$('c').textContent=cu();pv();
+ const rc=eff().sort((a,b)=>(b.ts||0)-(a.ts||0)).slice(0,15);
+ $('rc').innerHTML=rc.map(e=>{const x=find(e.i);if(!x)return'';return`<div class="card row"><div><b>${esc(x.n)}</b> <span class="${e.t==='out'?'o':e.t==='in'?'i':'a'}">${TN[e.t]} ${e.t==='adj'&&e.a>0?'+':''}${e.a}${esc(x.u)}</span>${e.p?' <span class="sub">未送信</span>':''}<div class="sub">${e.d}${e.n?'　'+esc(e.n):''}</div></div><div><button class="sm" onclick="redo('${e.id}')">修正</button> <button class="sm" onclick="arm(this,()=>cancel('${e.id}'))">取消</button></div></div>`}).join('')||'<div class="sub">記録がありません</div>'}
+function calc(){const it=find(sel),q=parseFloat($('q').value);if(!it||isNaN(q)||q<0)return null;const c=cur(sel);
+ if(typ==='adj')return{it,c,n:r2(q),d:r2(q-c)};const d=typ==='in'?q:-q;return{it,c,d:r2(d),n:r2(c+d)}}
+function pv(){const p=$('pv');if(!p)return;const r=calc();p.className='pv';if(!r){p.textContent='';return}
+ if(typ==='adj'){p.textContent=r.d?`帳簿 ${r.c} → 実在庫 ${r.n}（差 ${r.d>0?'+':''}${r.d}）`:'差はありません';return}
+ p.textContent=`記録後の在庫：${r.c} → ${r.n} ${r.it.u}`;if(r.n<0){p.className='pv w';p.textContent+='　※在庫を超えています。先に調整入力で合わせてください'}}
+function rec(){const r=calc(),p=$('pv');if(!r){p.className='pv w';p.textContent='量を入力してください';return}if(typ==='adj'&&!r.d)return;
+ const who=$('who').value.trim();LS.setItem('who',who);
+ const id=Date.now().toString(36)+Math.random().toString(36).slice(2,6);
+ Q.push({op:'add',id,d:$('d').value||today(),i:sel,t:typ,a:typ==='adj'?null:Math.abs(r.d),act:typ==='adj'?r.n:null,n:$('nt').value.trim(),who,ts:Date.now()});sv('q',Q);
+ $('q').value='';$('nt').value='';ri();p.className='pv ok';p.textContent=`記録しました：${r.c} → ${r.n} ${r.it.u}`;msg('');sync()}
+function cancel(id){const k=Q.findIndex(o=>o.op==='add'&&o.id===id);if(k>=0)Q.splice(k,1);else Q.push({op:'void',id});sv('q',Q);msg('');rr();sync()}
+function redo(id){const e=eff().find(x=>x.id===id);if(!e)return;cancel(id);sel=e.i;typ=e.t==='adj'?'out':e.t;ri();$('s').value=sel;$('d').value=e.d;$('nt').value=e.n||'';if(e.t!=='adj')$('q').value=e.a;pv()}
+/* 月・年（手元のデータで計算＝オフラインでも見られる） */
+function vM(){const a=mo+'-01',z=mo+'-31',L=eff();let h=`<div class="card"><label>表示する月<input type="month" value="${mo}" onchange="mo=this.value||mo;rd()"></label></div>`,c='';
+ items().forEach(it=>{if(it.c!==c){c=it.c;h+=`<div class="cat">${esc(c)}</div>`}
+  const es=L.filter(e=>e.i===it.n&&e.d>=a&&e.d<=z).sort((x,y)=>x.d<y.d?-1:x.d>y.d?1:0),s0=stk(L,it.n,e=>e.d<a),sm=t=>r2(es.filter(e=>e.t===t).reduce((s,e)=>s+e.a,0));
+  h+=`<div class="card it" onclick="open[${JSON.stringify(it.n).replace(/"/g,'&quot;')}]=!open[${JSON.stringify(it.n).replace(/"/g,'&quot;')}];rd()"><div class="row"><b>${esc(it.n)}</b><b>${stk(L,it.n,e=>e.d<=z)}${esc(it.u)}</b></div>
+<div class="sub">前月末 ${s0}　<span class="i">入 ${sm('in')}</span>　<span class="o">出 ${sm('out')}</span>　<span class="a">調整 ${sm('adj')}</span>　${es.length}件</div>`;
+  if(open[it.n]){let b=s0;h+='<table style="margin-top:8px"><tr><th>日</th><th>区分</th><th>量</th><th>在庫</th></tr>'+(es.map(e=>{b=r2(b+dl(e));return`<tr><td>${+e.d.slice(8)}日${e.n?' <span class="sub">'+esc(e.n)+'</span>':''}</td><td class="${e.t==='out'?'o':e.t==='in'?'i':'a'}">${TN[e.t]}</td><td>${e.t==='adj'&&e.a>0?'+':''}${e.a}</td><td>${b}</td></tr>`}).join('')||'<tr><td colspan="4" class="sub">この月の記録なし</td></tr>')+'</table>'}
+  h+='</div>'});return h}
+function vY(){const y=String(yr),L=eff();let h=`<div class="card"><label>表示する年<input type="number" value="${yr}" onchange="yr=+this.value||yr;rd()"></label></div><div class="card sc"><table><tr><th>薬品</th>`;
+ for(let m=1;m<=12;m++)h+=`<th>${m}月</th>`;h+='<th>出庫計</th><th>入庫計</th><th>年末残</th></tr>';
+ items().forEach(it=>{const es=L.filter(e=>e.i===it.n&&e.d.slice(0,4)===y),s=(t,f)=>r2(es.filter(e=>e.t===t&&f(e)).reduce((x,e)=>x+e.a,0));h+=`<tr><td>${esc(it.n)}</td>`;
+  for(let m=1;m<=12;m++){const v=s('out',e=>+e.d.slice(5,7)===m);h+=`<td class="${v?'o':'sub'}">${v||'・'}</td>`}
+  h+=`<td>${s('out',()=>1)}</td><td>${s('in',()=>1)}</td><td><b>${stk(L,it.n,e=>e.d<=y+'-12-31')}</b></td></tr>`});return h+'</table></div>'}
+function rd(){$('M').innerHTML=tab==='m'?vM():vY()}
+function rr(){tab==='in'?ri():rd()}
+/* 同期：電波があれば自動で送信し、最新の在庫を取得 */
+async function sync(){if(busy||!navigator.onLine)return;busy=1;msg('同期中…');
+ try{const ops=Q.slice(),r=await fetch(GAS_URL,{method:'POST',body:JSON.stringify({key:KEY,act:'sync',ops})}),j=await r.json();if(!j.ok)throw new Error(j.err);
+  Q=Q.slice(ops.length);sv('q',Q);ctx=j.ctx;sv('ctx',ctx);const bad=j.res.filter(x=>!x.ok);msg(bad.length?bad.map(x=>x.err).join(' / '):'同期済み '+new Date().toTimeString().slice(0,5),bad.length)}
+ catch(e){msg('電波なし（あとで自動送信）',1)}busy=0;rr()}
+addEventListener('online',sync);document.addEventListener('visibilitychange',()=>{if(!document.hidden)sync()});setInterval(sync,120000);
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js');
+nav();buildIn();msg('');sync();
+</script></body></html>
