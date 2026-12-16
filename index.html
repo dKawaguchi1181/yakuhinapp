@@ -32,7 +32,7 @@ const LS=localStorage,ld=(k,d)=>{try{return JSON.parse(LS.getItem(k))||d}catch(e
 const r2=n=>Math.round(n*100)/100,pad=n=>String(n).padStart(2,'0'),$=id=>document.getElementById(id);
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const today=()=>{const d=new Date();return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate())};
-let ctx=ld('ctx',{items:[],logs:[]}),Q=ld('q',[]),tab='in',sel='',typ='out',mo=today().slice(0,7),yr=+today().slice(0,4),open={},busy=0;
+let ctx=ld('yk_ctx',{items:[],logs:[]}),Q=ld('yk_q',[]),tab='in',sel='',typ='out',mo=today().slice(0,7),yr=+today().slice(0,4),open={},busy=0;
 const dl=e=>e.t==='out'?-e.a:e.a,find=n=>ctx.items.find(i=>i.n===n);
 const items=()=>ctx.items.slice().sort((a,b)=>CATS.indexOf(a.c)-CATS.indexOf(b.c)||a.o-b.o);
 const stk=(L,n,f)=>{const it=find(n);return r2((it?it.b:0)+L.filter(e=>e.i===n&&(!f||f(e))).reduce((s,e)=>s+dl(e),0))};
@@ -46,7 +46,7 @@ function msg(t,w){$('st').textContent=(Q.length?'未送信'+Q.length+'件　':''
 /* 入出庫 */
 function buildIn(){$('M').innerHTML=`<div class="card"><label>薬品<select id="s"></select></label><div class="cur" id="c"></div><div class="seg" id="sg"></div>
 <label>日付<input type="date" id="d" value="${today()}"></label><label id="al">量<input id="q" type="number" inputmode="decimal" step="any" min="0"></label>
-<label>メモ（任意）<input id="nt"></label><label>入力者<input id="who" value="${esc(LS.getItem('who')||'')}"></label><div class="pv" id="pv"></div>
+<label>メモ（任意）<input id="nt"></label><label>入力者<input id="who" value="${esc(LS.getItem('yk_who')||'')}"></label><div class="pv" id="pv"></div>
 <button class="pri" onclick="rec()">記録する</button></div><h3>最近の記録</h3><div id="rc"></div>`;
  $('s').onchange=e=>{sel=e.target.value;pv();$('c').textContent=cu()};$('q').oninput=pv;ri()}
 const cu=()=>{const it=find(sel);return it?'現在庫 '+cur(sel)+' '+it.u:''};
@@ -62,11 +62,11 @@ function pv(){const p=$('pv');if(!p)return;const r=calc();p.className='pv';if(!r
  if(typ==='adj'){p.textContent=r.d?`帳簿 ${r.c} → 実在庫 ${r.n}（差 ${r.d>0?'+':''}${r.d}）`:'差はありません';return}
  p.textContent=`記録後の在庫：${r.c} → ${r.n} ${r.it.u}`;if(r.n<0){p.className='pv w';p.textContent+='　※在庫を超えています。先に調整入力で合わせてください'}}
 function rec(){const r=calc(),p=$('pv');if(!r){p.className='pv w';p.textContent='量を入力してください';return}if(typ==='adj'&&!r.d)return;
- const who=$('who').value.trim();LS.setItem('who',who);
+ const who=$('who').value.trim();LS.setItem('yk_who',who);
  const id=Date.now().toString(36)+Math.random().toString(36).slice(2,6);
- Q.push({op:'add',id,d:$('d').value||today(),i:sel,t:typ,a:typ==='adj'?null:Math.abs(r.d),act:typ==='adj'?r.n:null,n:$('nt').value.trim(),who,ts:Date.now()});sv('q',Q);
+ Q.push({op:'add',id,d:$('d').value||today(),i:sel,t:typ,a:typ==='adj'?null:Math.abs(r.d),act:typ==='adj'?r.n:null,n:$('nt').value.trim(),who,ts:Date.now()});sv('yk_q',Q);
  $('q').value='';$('nt').value='';ri();p.className='pv ok';p.textContent=`記録しました：${r.c} → ${r.n} ${r.it.u}`;msg('');sync()}
-function cancel(id){const k=Q.findIndex(o=>o.op==='add'&&o.id===id);if(k>=0)Q.splice(k,1);else Q.push({op:'void',id});sv('q',Q);msg('');rr();sync()}
+function cancel(id){const k=Q.findIndex(o=>o.op==='add'&&o.id===id);if(k>=0)Q.splice(k,1);else Q.push({op:'void',id});sv('yk_q',Q);msg('');rr();sync()}
 function redo(id){const e=eff().find(x=>x.id===id);if(!e)return;cancel(id);sel=e.i;typ=e.t==='adj'?'out':e.t;ri();$('s').value=sel;$('d').value=e.d;$('nt').value=e.n||'';if(e.t!=='adj')$('q').value=e.a;pv()}
 /* 月・年（手元のデータで計算＝オフラインでも見られる） */
 function vM(){const a=mo+'-01',z=mo+'-31',L=eff();let h=`<div class="card"><label>表示する月<input type="month" value="${mo}" onchange="mo=this.value||mo;rd()"></label></div>`,c='';
@@ -86,7 +86,7 @@ function rr(){tab==='in'?ri():rd()}
 /* 同期：電波があれば自動で送信し、最新の在庫を取得 */
 async function sync(){if(busy||!navigator.onLine)return;busy=1;msg('同期中…');
  try{const ops=Q.slice(),r=await fetch(GAS_URL,{method:'POST',body:JSON.stringify({key:KEY,act:'sync',ops})}),j=await r.json();if(!j.ok)throw new Error(j.err);
-  Q=Q.slice(ops.length);sv('q',Q);ctx=j.ctx;sv('ctx',ctx);const bad=j.res.filter(x=>!x.ok);msg(bad.length?bad.map(x=>x.err).join(' / '):'同期済み '+new Date().toTimeString().slice(0,5),bad.length)}
+  Q=Q.slice(ops.length);sv('yk_q',Q);ctx=j.ctx;sv('yk_ctx',ctx);const bad=j.res.filter(x=>!x.ok);msg(bad.length?bad.map(x=>x.err).join(' / '):'同期済み '+new Date().toTimeString().slice(0,5),bad.length)}
  catch(e){msg('電波なし（あとで自動送信）',1)}busy=0;rr()}
 addEventListener('online',sync);document.addEventListener('visibilitychange',()=>{if(!document.hidden)sync()});setInterval(sync,120000);
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js');
