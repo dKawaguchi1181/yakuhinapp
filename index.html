@@ -46,11 +46,13 @@ function msg(t,w){$('st').textContent=(Q.length?'未送信'+Q.length+'件　':''
 /* 入出庫 */
 function buildIn(){$('M').innerHTML=`<div class="card"><label>薬品<select id="s"></select></label><div class="cur" id="c"></div><div class="seg" id="sg"></div>
 <label>日付<input type="date" id="d" value="${today()}"></label><label id="al">量<input id="q" type="number" inputmode="decimal" step="any" min="0"></label>
-<label>メモ（任意）<input id="nt"></label><label>入力者<input id="who" value="${esc(LS.getItem('yk_who')||'')}"></label><div class="pv" id="pv"></div>
+<label>メモ（任意）<input id="nt"></label><label>入力者<span id="wk"></span></label><div class="pv" id="pv"></div>
 <button class="pri" onclick="rec()">記録する</button></div><h3>最近の記録</h3><div id="rc"></div>`;
  $('s').onchange=e=>{sel=e.target.value;pv();$('c').textContent=cu()};$('q').oninput=pv;ri()}
 const cu=()=>{const it=find(sel);return it?'現在庫 '+cur(sel)+' '+it.u:''};
-function ri(){if(tab!=='in'||!$('s'))return;const a=items();if(!find(sel))sel=a[0]?a[0].n:'';let h='',c='';
+function rw(){const b=$('wk');if(!b)return;const w=ctx.workers||[],v=($('who')||{}).value||LS.getItem('yk_who')||'';
+ b.innerHTML=w.length?`<select id="who"><option value="">選択してください</option>${w.map(x=>`<option ${x===v?'selected':''}>${esc(x)}</option>`).join('')}</select>`:`<input id="who" value="${esc(v)}">`}
+function ri(){if(tab!=='in'||!$('s'))return;rw();const a=items();if(!find(sel))sel=a[0]?a[0].n:'';let h='',c='';
  a.forEach(i=>{if(i.c!==c){if(c)h+='</optgroup>';h+=`<optgroup label="${esc(i.c)}">`;c=i.c}h+=`<option value="${esc(i.n)}" ${i.n===sel?'selected':''}>${esc(i.n)}　${cur(i.n)}${esc(i.u)}</option>`});
  $('s').innerHTML=h+(c?'</optgroup>':'');$('sg').innerHTML=['out','in','adj'].map(t=>`<button class="${t} ${t===typ?'on':''}" onclick="typ='${t}';ri()">${TN[t]}</button>`).join('');
  $('al').firstChild.textContent=typ==='adj'?'実在庫（数えた量）':'量';$('c').textContent=cu();pv();
@@ -62,7 +64,7 @@ function pv(){const p=$('pv');if(!p)return;const r=calc();p.className='pv';if(!r
  if(typ==='adj'){p.textContent=r.d?`帳簿 ${r.c} → 実在庫 ${r.n}（差 ${r.d>0?'+':''}${r.d}）`:'差はありません';return}
  p.textContent=`記録後の在庫：${r.c} → ${r.n} ${r.it.u}`;if(r.n<0){p.className='pv w';p.textContent+='　※在庫を超えています。先に調整入力で合わせてください'}}
 function rec(){const r=calc(),p=$('pv');if(!r){p.className='pv w';p.textContent='量を入力してください';return}if(typ==='adj'&&!r.d)return;
- const who=$('who').value.trim();LS.setItem('yk_who',who);
+ const who=$('who').value.trim();if(!who&&(ctx.workers||[]).length){p.className='pv w';p.textContent='入力者を選んでください';return}LS.setItem('yk_who',who);
  const id=Date.now().toString(36)+Math.random().toString(36).slice(2,6);
  Q.push({op:'add',id,d:$('d').value||today(),i:sel,t:typ,a:typ==='adj'?null:Math.abs(r.d),act:typ==='adj'?r.n:null,n:$('nt').value.trim(),who,ts:Date.now()});sv('yk_q',Q);
  $('q').value='';$('nt').value='';ri();p.className='pv ok';p.textContent=`記録しました：${r.c} → ${r.n} ${r.it.u}`;msg('');sync()}
